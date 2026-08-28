@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>نظام الموظفين - المركز الطبي</title>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #eef2f3; padding: 12px; }
+    .card { background: white; padding: 18px; border-radius: 12px; max-width: 650px; margin: 0 auto 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    h2, h3 { text-align: center; color: #2c3e50; margin-bottom: 15px; }
+    .form-group { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 4px; font-weight: bold; font-size: 13px; color: #34495e; }
+    input, select, textarea { width: 100%; padding: 10px; border: 1px solid #cccccc; border-radius: 8px; font-size: 14px; outline: none; }
+    .btn-group { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    button { flex: 1; padding: 11px; background: #27ae60; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 14px; text-align: center; }
+    button.secondary { background: #2980b9; }
+    button.danger { background: #c0392b; }
+    button.warning { background: #f39c12; }
+    button.dark { background: #34495e; }
+    .hidden { display: none !important; }
+    .patient-item { background: #fff; border: 1px solid #e2e8f0; padding: 12px; border-radius: 8px; margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
+    .nav-btn { display: block; width: 100%; padding: 14px; background: #2c3e50; color: white; border: none; border-radius: 10px; margin-bottom: 10px; font-size: 15px; font-weight: bold; text-align: right; }
+    .search-box { background: #e8f4f8; padding: 12px; border-radius: 8px; margin-bottom: 15px; }
+  </style>
+</head>
+<body>
+
+  <!-- تسجيل الدخول -->
+  <div id="loginPage" class="card">
+    <h2>تسجيل الدخول للنظام</h2>
+    <div class="form-group">
+      <label>الرقم السري (PIN):</label>
+      <input type="password" id="loginPin" placeholder="أدخل الرقم السري">
+    </div>
+    <button onclick="login()">تسجيل الدخول</button>
+    <p style="text-align:center; margin-top:15px; font-size:14px;">
+      <a href="#" onclick="showActivationForm()" style="color:#2980b9; font-weight:bold; text-decoration:none;">طلب التفعيل (لأول مرة)</a>
+    </p>
+  </div>
+
+  <!-- طلب التفعيل -->
+  <div id="activationPage" class="card hidden">
+    <h2>طلب تفعيل عضوية موظف</h2>
+    <div class="form-group"><label>اسم الموظف الثلاثي:</label><input type="text" id="empName"></div>
+    <div class="form-group"><label>رقم الجوال:</label><input type="tel" id="empPhone"></div>
+    <div class="form-group"><label>الوظيفة:</label><input type="text" id="empJob"></div>
+    <button onclick="submitActivation()">طلب تفعيل العضوية</button>
+    <button class="dark" onclick="showLoginPage()" style="margin-top:5px;">إلغاء والرجوع</button>
+  </div>
+
+  <!-- تأكيد التفعيل -->
+  <div id="verifyPage" class="card hidden">
+    <h2>تأكيد كود التحقق</h2>
+    <p style="font-size:13px; color:#666; text-align:center; margin-bottom:12px;">تم إرسال الطلب للإدارة. أدخل كود التحقق الخاص بك بعد استلامه:</p>
+    <div class="form-group">
+      <label>كود التحقق (الرقم السري الخاص بك):</label>
+      <input type="text" id="verifyCode" maxlength="6" placeholder="******">
+    </div>
+    <button onclick="confirmVerification()">تأكيد والدخول للرئيسية</button>
+  </div>
+
+  <!-- الواجهة الرئيسية -->
+  <div id="mainDashboard" class="card hidden">
+    <h3 id="welcomeMsg" style="color:#2c3e50; text-align:right; margin-bottom:15px;">أهلاً بك</h3>
+    <button class="nav-btn" onclick="showSection('addPatientSec')">➕ إضافة وإدارة المرضى</button>
+    <button class="nav-btn" onclick="showSection('listPatientsSec')">📋 كشف المرضى المقرر لهم عملية</button>
+    <button class="nav-btn" onclick="showSection('statusPatientsSec')">⚙️ تأكيد / تأجيل / إلغاء عملية</button>
+    <button class="nav-btn" onclick="showSection('circularsSec')">📢 التعاميم والإشعارات</button>
+    <button class="danger" onclick="logout()" style="width:100%; margin-top:10px;">تسجيل الخروج</button>
+  </div>
+
+  <!-- إضافة/تعديل مريض -->
+  <div id="addPatientSec" class="card hidden">
+    <h3>إدارة بيانات المريض</h3>
+    <div class="search-box">
+      <label>بحث سريع لتعديل مريض:</label>
+      <div style="display:flex; gap:5px;">
+        <input type="text" id="quickSearchInput" placeholder="اكتب الاسم أو الهاتف...">
+        <button class="secondary" onclick="searchPatientForEdit()" style="width: auto;">بحث</button>
+      </div>
+    </div>
+
+    <div class="form-group"><label>رقم المريض (تلقائي):</label><input type="text" id="pId" readonly style="background:#eee;"></div>
+    <div class="form-group"><label>اسم المريض:</label><input type="text" id="pName"></div>
+    <div class="form-group"><label>رقم الجوال:</label><input type="tel" id="pPhone"></div>
+    <div class="form-group">
+      <label>نوع الهوية:</label>
+      <select id="pIdType" onchange="toggleOtherId(this)">
+        <option value="بطاقة شخصية">بطاقة شخصية</option>
+        <option value="جواز سفر">جواز سفر</option>
+        <option value="عقد جواز">عقد جواز</option>
+        <option value="أخرى">أخرى</option>
+      </select>
+    </div>
+    <div class="form-group hidden" id="otherIdGrp"><label>نوع الهوية الآخر:</label><input type="text" id="pOtherId"></div>
+    <div class="form-group"><label>رقم الهوية:</label><input type="text" id="pIdNum"></div>
+    <div class="form-group"><label>المنطقة:</label><input type="text" id="pRegion"></div>
+    <div class="form-group">
+      <label>العين المصابة:</label>
+      <select id="pEye">
+        <option value="R">العين اليمنى (R)</option>
+        <option value="L">العين اليسرى (L)</option>
+        <option value="R+L">العينين (R+L)</option>
+      </select>
+    </div>
+    <div class="form-group"><label>رقم العدسة:</label><input type="text" id="pLens"></div>
+    <div class="form-group"><label>تاريخ الطلب:</label><input type="date" id="pReqDate"></div>
+    <div class="form-group">
+      <label>هل تم تنفيذ عملية من قبل؟</label>
+      <select id="pPrevOp"><option value="لا">لا</option><option value="نعم">نعم</option></select>
+    </div>
+    <div class="form-group"><label>ملاحظات:</label><textarea id="pNotes"></textarea></div>
+    
+    <div class="btn-group">
+      <button onclick="savePatient('add')">إضافة وحفظ</button>
+      <button class="secondary" onclick="savePatient('edit')">حفظ التعديل</button>
+      <button class="dark" onclick="backToDash()">رجوع</button>
+    </div>
+  </div>
+
+  <!-- كشف مقرر له عملية -->
+  <div id="listPatientsSec" class="card hidden">
+    <h3>كشف العمليات المقررة</h3>
+    <div id="patientsResults" style="margin-top:15px;"></div>
+    <button class="dark" onclick="backToDash()" style="margin-top:10px;">رجوع</button>
+  </div>
+
+  <!-- تحديث الحالة -->
+  <div id="statusPatientsSec" class="card hidden">
+    <h3>تحديث حالة عملية مريض</h3>
+    <div class="form-group">
+      <input type="text" id="searchPatientQuery" placeholder="ابحث باسم المريض...">
+    </div>
+    <button onclick="searchForStatus()">بحث</button>
+    <div id="statusSearchResults" style="margin-top:15px;"></div>
+    <button class="dark" onclick="backToDash()" style="margin-top:10px;">رجوع</button>
+  </div>
+
+  <!-- التعاميم -->
+  <div id="circularsSec" class="card hidden">
+    <h3>التعاميم والإشعارات الصادرة</h3>
+    <div id="circularsList" style="margin-top:10px;"></div>
+    <button class="dark" onclick="backToDash()" style="margin-top:10px;">رجوع</button>
+  </div>
+
+<script>
+  const firebaseConfig = { databaseURL: "https://yigd8888-default-rtdb.firebaseio.com/" };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw3WOHa-BcsRSLmmqq3p_U9-W1S3v6nySIXaryB4KjnA0URPT68SFDP6AW92dtURHGLTg/exec";
+
+  window.onload = function() {
+    const savedPin = localStorage.getItem('empPin');
+    const savedName = localStorage.getItem('empName');
+    if (savedPin && savedName) { openDashboard(savedName); }
+  }
+
+  function showActivationForm() { document.getElementById('loginPage').classList.add('hidden'); document.getElementById('activationPage').classList.remove('hidden'); }
+  function showLoginPage() { document.getElementById('activationPage').classList.add('hidden'); document.getElementById('loginPage').classList.remove('hidden'); }
+
+  function login() {
+    const pin = document.getElementById('loginPin').value;
+    if(!pin) { alert('يرجى أدخال الرقم السري'); return; }
+    db.ref('employees').once('value', snapshot => {
+      let found = false;
+      snapshot.forEach(child => {
+        const emp = child.val();
+        if (emp.pincode === pin && emp.status === 'مفعل') {
+          found = true;
+          localStorage.setItem('empPin', pin);
+          localStorage.setItem('empName', emp.name);
+          openDashboard(emp.name);
+        }
+      });
+      if(!found) alert('الرقم السري غير صحيح أو الحساب بانتظار التفعيل من الإدارة');
+    });
+  }
+
+  function submitActivation() {
+    const name = document.getElementById('empName').value;
+    const phone = document.getElementById('empPhone').value;
+    const job = document.getElementById('empJob').value;
+    const pincode = Math.floor(100000 + Math.random() * 900000).toString();
+
+    if(!name || !phone) { alert('الاسم ورقم الجوال مطلوبين'); return; }
+
+    const data = { name, phone, job, pincode, status: 'معلق' };
+    db.ref('employees/' + pincode).set(data);
+
+    syncWithSheets("requestActivation", data);
+
+    localStorage.setItem('tempPin', pincode);
+    localStorage.setItem('tempName', name);
+
+    document.getElementById('activationPage').classList.add('hidden');
+    document.getElementById('verifyPage').classList.remove('hidden');
+  }
+
+  function confirmVerification() {
+    const code = document.getElementById('verifyCode').value;
+    const tempPin = localStorage.getItem('tempPin');
+    const tempName = localStorage.getItem('tempName');
+
+    if (code === tempPin) {
+      db.ref('employees/' + tempPin).once('value', snap => {
+        if (snap.val() && snap.val().status === 'مفعل') {
+          localStorage.setItem('empPin', tempPin);
+          localStorage.setItem('empName', tempName);
+          openDashboard(tempName);
+        } else {
+          alert('الحساب لا يزال معلقاً. يرجى التواصل مع الإدارة لتفعيله ثم المحاولة.');
+        }
+      });
+    } else {
+      alert('كود التحقق غير صحيح');
+    }
+  }
+
+  function openDashboard(name) {
+    document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
+    document.getElementById('welcomeMsg').innerText = "مرحباً بك: " + name;
+    document.getElementById('mainDashboard').classList.remove('hidden');
+  }
+
+  function showSection(secId) {
+    document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
+    document.getElementById(secId).classList.remove('hidden');
+    if(secId === 'addPatientSec') generateNextPatientId();
+    if(secId === 'listPatientsSec') loadScheduledList();
+    if(secId === 'circularsSec') loadCirculars();
+  }
+
+  function backToDash() {
+    document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
+    document.getElementById('mainDashboard').classList.remove('hidden');
+  }
+
+  function toggleOtherId(select) {
+    document.getElementById('otherIdGrp').classList.toggle('hidden', select.value !== 'أخرى');
+  }
+
+  function generateNextPatientId() {
+    db.ref('patients').once('value', snap => {
+      const count = snap.numChildren() + 1001;
+      document.getElementById('pId').value = count;
+    });
+  }
+
+  function savePatient(type) {
+    const pId = document.getElementById('pId').value;
+    const name = document.getElementById('pName').value;
+    const phone = document.getElementById('pPhone').value;
+    const idTypeVal = document.getElementById('pIdType').value;
+
+    if(!name || !phone) { alert('اسم المريض ورقم الجوال مطلوبين'); return; }
+
+    const patientData = {
+      patientId: pId,
+      name: name,
+      phone: phone,
+      idType: idTypeVal === 'أخرى' ? document.getElementById('pOtherId').value : idTypeVal,
+      idNum: document.getElementById('pIdNum').value,
+      region: document.getElementById('pRegion').value,
+      eye: document.getElementById('pEye').value,
+      lens: document.getElementById('pLens').value,
+      requestDate: document.getElementById('pReqDate').value,
+      prevOp: document.getElementById('pPrevOp').value,
+      notes: document.getElementById('pNotes').value,
+      status: "جديد",
+      createdBy: localStorage.getItem('empName') || "موظف"
+    };
+
+    db.ref('patients/' + pId).set(patientData);
+    syncWithSheets("addPatient", patientData);
+
+    alert("تم الحفظ والإرسال للتليجرام وإكسل بنجاح!");
+    clearForm();
+    generateNextPatientId();
+  }
+
+  function searchPatientForEdit() {
+    const q = document.getElementById('quickSearchInput').value.trim();
+    if(!q) return;
+    db.ref('patients').once('value', snap => {
+      let found = false;
+      snap.forEach(c => {
+        const p = c.val();
+        if(p.name.includes(q) || p.phone.includes(q)) {
+          found = true;
+          document.getElementById('pId').value = p.patientId;
+          document.getElementById('pName').value = p.name;
+          document.getElementById('pPhone').value = p.phone;
+          document.getElementById('pIdNum').value = p.idNum || '';
+          document.getElementById('pRegion').value = p.region || '';
+          document.getElementById('pLens').value = p.lens || '';
+          document.getElementById('pReqDate').value = p.requestDate || '';
+          document.getElementById('pNotes').value = p.notes || '';
+          document.getElementById('pEye').value = p.eye || 'R';
+        }
+      });
+      if(!found) alert('لم يتم العثور على المريض');
+    });
+  }
+
+  function clearForm() {
+    document.getElementById('pName').value = '';
+    document.getElementById('pPhone').value = '';
+    document.getElementById('pIdNum').value = '';
+    document.getElementById('pRegion').value = '';
+    document.getElementById('pLens').value = '';
+    document.getElementById('pNotes').value = '';
+  }
+
+  function loadScheduledList() {
+    const div = document.getElementById('patientsResults');
+    div.innerHTML = "";
+    db.ref('patients').once('value', snap => {
+      snap.forEach(c => {
+        const p = c.val();
+        if(p.status === 'مقرر له عملية') {
+          div.innerHTML += `
+            <div class="patient-item">
+              <p><strong>الاسم:</strong> ${p.name} | <strong>الجوال:</strong> ${p.phone}</p>
+              <p><strong>العين:</strong> ${p.eye} | <strong>العدسة:</strong> ${p.lens}</p>
+              <p><strong>الحالة:</strong> ${p.status}</p>
+            </div>
+          `;
+        }
+      });
+      if(!div.innerHTML) div.innerHTML = "<p style='text-align:center;'>لا يوجد مرضى مقرر لهم عملية حالياً</p>";
+    });
+  }
+
+  function searchForStatus() {
+    const q = document.getElementById('searchPatientQuery').value;
+    const div = document.getElementById('statusSearchResults');
+    div.innerHTML = "";
+    db.ref('patients').once('value', snap => {
+      snap.forEach(child => {
+        const p = child.val();
+        if(p.name.includes(q) || p.phone.includes(q)) {
+          div.innerHTML += `
+            <div class="patient-item">
+              <p><strong>${p.name}</strong> - (${p.phone})</p>
+              <p>الحالة الحالية: <strong>${p.status || 'جديد'}</strong></p>
+              <div class="btn-group">
+                <button onclick="updateStatus('${p.patientId}', '${p.name}', 'تم التنفيذ')">تم التنفيذ</button>
+                <button class="warning" onclick="updateStatus('${p.patientId}', '${p.name}', 'تأجيل')">تأجيل</button>
+                <button class="danger" onclick="updateStatus('${p.patientId}', '${p.name}', 'إلغاء')">إلغاء</button>
+              </div>
+            </div>
+          `;
+        }
+      });
+    });
+  }
+
+  function updateStatus(pId, name, status) {
+    let detail = status === 'تم التنفيذ' ? prompt("اكتب موعد/تاريخ التنفيذ:") : prompt("اكتب سبب " + status + ":");
+    if(!detail) return;
+
+    db.ref('patients/' + pId).update({ status: status, detail: detail });
+    syncWithSheets("updateStatus", { patientId: pId, name: name, status: status, detail: detail });
+
+    alert("تم التحديث والإرسال للتلجرام بنجاح!");
+    searchForStatus();
+  }
+
+  function syncWithSheets(action, data) {
+    fetch(APPS_SCRIPT_URL, {
+      method: "POST", mode: "no-cors",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: action, ...data })
+    });
+  }
+
+  function loadCirculars() {
+    const div = document.getElementById('circularsList');
+    div.innerHTML = "";
+    db.ref('circulars').once('value', snap => {
+      snap.forEach(child => {
+        const c = child.val();
+        div.innerHTML += `<div class="patient-item"><p>📅 <strong>${c.date}:</strong> ${c.text}</p></div>`;
+      });
+    });
+  }
+
+  function logout() { localStorage.clear(); location.reload(); }
+</script>
+</body>
+</html>
